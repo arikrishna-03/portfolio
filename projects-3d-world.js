@@ -643,12 +643,37 @@ export function initProjects3DWorld() {
   window.addEventListener('keydown', handleKeyDown);
 
   // ═══════════════════════════════════════════════════════════════════════
-  // 3. SMOOTH SCROLL-DRIVEN ZOOM & MOTION PHYSICS
+  // 3. SMOOTH SCROLL-DRIVEN ZOOM & MOTION PHYSICS (FORWARD-ONLY OPENING)
   // ═══════════════════════════════════════════════════════════════════════
   let isTicking = false;
   let smoothProgress = 0;
   let targetProgress = 0;
   let animFrameId = null;
+
+  // Reverse-scroll state tracking:
+  // ONLY forward scrolling opens the computer.
+  // Reverse scrolling keeps the computer closed and scrolls back to Image 3 (entrance).
+  let isReverseMode = false;
+  let passedOpenStage = false;
+  let isAutoScrollingToEntrance = false;
+  let lastScrollY = window.scrollY;
+
+  // Make "SCROLL TO EXPLORE ↓" clickable to smoothly forward-scroll & open computer
+  const scrollHint = document.getElementById('retro-scroll-hint');
+  if (scrollHint) {
+    scrollHint.style.cursor = 'pointer';
+    scrollHint.title = 'Click to open project showcase';
+    scrollHint.onclick = (e) => {
+      e.stopPropagation();
+      isReverseMode = false;
+      passedOpenStage = false;
+      const maxScroll = container.offsetHeight - window.innerHeight;
+      window.scrollTo({
+        top: container.offsetTop + maxScroll * 0.44,
+        behavior: 'smooth',
+      });
+    };
+  }
 
   function calculateTargetProgress() {
     const rect = container.getBoundingClientRect();
@@ -659,25 +684,101 @@ export function initProjects3DWorld() {
   }
 
   function updateScrollMotion() {
+    const currentScrollY = window.scrollY;
+    const scrollDelta = currentScrollY - lastScrollY;
+
+    if (Math.abs(scrollDelta) > 1) {
+      if (scrollDelta > 0) {
+        // Forward scrolling (downwards)
+        if (smoothProgress <= 0.22) {
+          isReverseMode = false;
+          passedOpenStage = false;
+          isAutoScrollingToEntrance = false;
+        }
+      } else {
+        // Reverse scrolling (upwards)
+        if (passedOpenStage || smoothProgress >= 0.25) {
+          isReverseMode = true;
+        }
+      }
+      lastScrollY = currentScrollY;
+    }
+
     targetProgress = calculateTargetProgress();
-    // Smooth lerp for liquid, stutter-free cinematic motion
-    smoothProgress += (targetProgress - smoothProgress) * 0.12;
+
+    // Mark that forward pass has completed the desktop opening
+    if (targetProgress >= 0.58 && !isReverseMode) {
+      passedOpenStage = true;
+    }
+
+    // When we reach the entrance (Image 3: Project Showcase on left, monitor on right)
+    if (targetProgress <= 0.04) {
+      isReverseMode = false;
+      passedOpenStage = false;
+      isAutoScrollingToEntrance = false;
+    }
+
+    // Dynamic lerp: responsive during auto-scroll, silky smooth during manual scroll
+    const lerpFactor = isAutoScrollingToEntrance ? 0.18 : 0.12;
+    smoothProgress += (targetProgress - smoothProgress) * lerpFactor;
 
     if (Math.abs(targetProgress - smoothProgress) < 0.0005) {
       smoothProgress = targetProgress;
     }
 
     // ═══════════════════════════════════════════════════════════════════════
-    // 4-STAGE ORCHESTRATION MATCHING USER'S 4 REFERENCE IMAGES:
-    // Image 1: Entrance from Tech Stack (Title on left, Monitor on right)
-    // Image 2: Zoom in to Full Screen interactive desktop
-    // Image 3: Zoom out to center upright monitor
-    // Image 4: Glide up, power screen off & transition to Coding Consistency
+    // 4-STAGE ORCHESTRATION WITH REVERSE-SCROLL GUARD:
+    // Image 3: Entrance from Tech Stack (Title on left, Monitor on right)
+    // Image 4: Zoom in to Full Screen interactive desktop (ONLY FORWARD)
+    // Image 2: Zoom out to center upright monitor (closed)
+    // Image 1: Glide up, power screen off & transition to Coding Consistency
     // ═══════════════════════════════════════════════════════════════════════
     if (assembly) {
-      if (smoothProgress <= 0.18) {
+      if (isReverseMode && smoothProgress <= 0.72) {
         // ─────────────────────────────────────────────────────────────────
-        // STAGE 1 (Image 1): ENTRANCE FROM TECH STACK
+        // REVERSE SCROLL MODE: THE COMPUTER DOES NOT OPEN!
+        // It stays closed (screen powered off, no zoomed-in mode)
+        // and transitions cleanly from center upright (Image 2)
+        // to the right entrance position with Project Showcase title (Image 3).
+        // ─────────────────────────────────────────────────────────────────
+        assembly.classList.remove('zoomed-in-mode');
+
+        if (smoothProgress <= 0.18) {
+          // Exactly Image 3: Project Showcase title on left, closed monitor on right
+          assembly.style.transform = 'scale3d(0.72, 0.72, 1) translate3d(25vw, 0, 0)';
+          assembly.style.opacity = '1';
+          assembly.style.visibility = 'visible';
+
+          if (introTitle) {
+            introTitle.style.opacity = '1';
+            introTitle.style.visibility = 'visible';
+            introTitle.style.transform = 'translateY(-50%)';
+          }
+        } else {
+          // Smooth transition between Image 2 (progress 0.72) and Image 3 (progress 0.18)
+          // Monitor stays closed (scale 0.72 - 0.76) and slides from center (0vw) to right (25vw)
+          const tRev = (smoothProgress - 0.18) / (0.72 - 0.18);
+          const easeRev = tRev * tRev * (3 - 2 * tRev);
+          const scale = 0.72 + easeRev * (0.76 - 0.72);
+          const transX = (1 - easeRev) * 25; // 0vw at 0.72, 25vw at 0.18
+          assembly.style.transform = `scale3d(${scale.toFixed(3)}, ${scale.toFixed(3)}, 1) translate3d(${transX.toFixed(2)}vw, 0, 0)`;
+          assembly.style.opacity = '1';
+          assembly.style.visibility = 'visible';
+
+          if (introTitle) {
+            const titleOpacity = Math.max(0, Math.min(1, 1 - easeRev));
+            introTitle.style.opacity = titleOpacity.toFixed(2);
+            introTitle.style.transform = `translateY(calc(-50% - ${(easeRev * 25).toFixed(1)}px))`;
+            if (titleOpacity <= 0) {
+              introTitle.style.visibility = 'hidden';
+            } else {
+              introTitle.style.visibility = 'visible';
+            }
+          }
+        }
+      } else if (smoothProgress <= 0.18) {
+        // ─────────────────────────────────────────────────────────────────
+        // STAGE 1 (Image 3): ENTRANCE FROM TECH STACK
         // Left: "Project Showcase" title + "SCROLL TO EXPLORE ↓"
         // Right: Standalone CRT monitor at ~0.72 scale, shifted right
         // ─────────────────────────────────────────────────────────────────
@@ -694,7 +795,7 @@ export function initProjects3DWorld() {
       } else if (smoothProgress <= 0.35) {
         // ─────────────────────────────────────────────────────────────────
         // TRANSITION STAGE 1 -> STAGE 2:
-        // Smoothly zoom in & center into the screen from the right
+        // Smoothly zoom in & center into the screen from the right (FORWARD ONLY)
         // ─────────────────────────────────────────────────────────────────
         assembly.classList.remove('zoomed-in-mode');
         const t = (smoothProgress - 0.18) / 0.17;
@@ -717,7 +818,7 @@ export function initProjects3DWorld() {
         }
       } else if (smoothProgress <= 0.58) {
         // ─────────────────────────────────────────────────────────────────
-        // STAGE 2 (MAIN): FULL SCREEN INTERACTIVE DESKTOP
+        // STAGE 2 (MAIN / Image 4): FULL SCREEN INTERACTIVE DESKTOP
         // Edge-to-edge bliss desktop, project cards side-by-side, interactive
         // ─────────────────────────────────────────────────────────────────
         assembly.classList.add('zoomed-in-mode');
@@ -731,7 +832,7 @@ export function initProjects3DWorld() {
         }
       } else if (smoothProgress <= 0.72) {
         // ─────────────────────────────────────────────────────────────────
-        // STAGE 3: ZOOM OUT FROM MAIN TO CENTER UPRIGHT (SCREEN POWERS OFF)
+        // STAGE 3 (Image 2): ZOOM OUT FROM MAIN TO CENTER UPRIGHT (SCREEN OFF)
         // ─────────────────────────────────────────────────────────────────
         assembly.classList.remove('zoomed-in-mode');
         const t = (smoothProgress - 0.58) / 0.14;
@@ -765,7 +866,7 @@ export function initProjects3DWorld() {
         }
       } else {
         // ─────────────────────────────────────────────────────────────────
-        // STAGE 5: AND THEN SCROLL DOWN (GLIDES UP AS CODING CONSISTENCY ENTERS)
+        // STAGE 5 (Image 1): SCROLL DOWN (GLIDES UP AS CODING CONSISTENCY ENTERS)
         // ─────────────────────────────────────────────────────────────────
         assembly.classList.remove('zoomed-in-mode');
         const tScroll = (smoothProgress - 0.85) / 0.15;
@@ -787,11 +888,12 @@ export function initProjects3DWorld() {
 
     // ═══════════════════════════════════════════════════════════════════════
     // SCREEN POWER ORCHESTRATION:
-    // Screen is ONLY ON when inside MAIN full-screen desktop (smoothProgress ~0.30 to ~0.58)
-    // BEFORE main (< 0.30) and AFTER main (> 0.58), the screen is completely OFF!
+    // Screen is ONLY ON when inside MAIN full-screen desktop in FORWARD mode
+    // (smoothProgress ~0.30 to ~0.58).
+    // In reverse mode or outside main, screen is COMPLETELY OFF!
     // ═══════════════════════════════════════════════════════════════════════
     const powerLed = container.querySelector('.retro-power-led');
-    const isInsideMain = smoothProgress >= 0.30 && smoothProgress <= 0.58;
+    const isInsideMain = !isReverseMode && smoothProgress >= 0.30 && smoothProgress <= 0.58;
 
     if (isInsideMain) {
       if (!isScreenPowered) {
@@ -816,6 +918,131 @@ export function initProjects3DWorld() {
     animFrameId = requestAnimationFrame(updateScrollMotion);
   }
 
+  // ═══════════════════════════════════════════════════════════════════════
+  // REVERSE SCROLL NAVIGATION HANDLERS:
+  // When scrolling in reverse from below/inside project showcase,
+  // the page smoothly scrolls to Image 3 ("here" - the Project Showcase entrance)
+  // without opening the computer!
+  // ═══════════════════════════════════════════════════════════════════════
+  function handleWheel(e) {
+    if (e.deltaY < -15) {
+      // User scrolling UP (reverse scroll)
+      const winBody = e.target.closest('.retro-window-body');
+      if (winBody && winBody.scrollTop > 0) {
+        return; // Allow scrolling inside open project card body
+      }
+
+      const rect = container.getBoundingClientRect();
+      const entranceY = container.offsetTop;
+      const currentY = window.scrollY;
+
+      if (
+        !isAutoScrollingToEntrance &&
+        currentY > entranceY + 60 &&
+        (passedOpenStage || smoothProgress >= 0.20 || (rect.top < -50 && rect.bottom > -window.innerHeight * 0.8))
+      ) {
+        isReverseMode = true;
+        isAutoScrollingToEntrance = true;
+        window.scrollTo({
+          top: entranceY,
+          behavior: 'smooth',
+        });
+      }
+    } else if (e.deltaY > 15) {
+      // User scrolling DOWN (forward scroll)
+      if (isAutoScrollingToEntrance) {
+        isAutoScrollingToEntrance = false;
+      }
+      if (smoothProgress <= 0.22) {
+        isReverseMode = false;
+        passedOpenStage = false;
+      }
+    }
+  }
+
+  let touchStartY = null;
+  function handleTouchStart(e) {
+    if (e.touches && e.touches.length > 0) {
+      touchStartY = e.touches[0].clientY;
+    }
+  }
+
+  function handleTouchMove(e) {
+    if (touchStartY === null || !e.touches || e.touches.length === 0) return;
+    const currentY = e.touches[0].clientY;
+    const diffY = currentY - touchStartY; // positive when swiping DOWN (scrolling UP)
+
+    if (diffY > 35) {
+      // User swiping to scroll UP
+      const winBody = e.target.closest('.retro-window-body');
+      if (winBody && winBody.scrollTop > 0) return;
+
+      const rect = container.getBoundingClientRect();
+      const entranceY = container.offsetTop;
+      const currentY = window.scrollY;
+
+      if (
+        !isAutoScrollingToEntrance &&
+        currentY > entranceY + 60 &&
+        (passedOpenStage || smoothProgress >= 0.20 || (rect.top < -50 && rect.bottom > -window.innerHeight * 0.8))
+      ) {
+        isReverseMode = true;
+        isAutoScrollingToEntrance = true;
+        window.scrollTo({
+          top: entranceY,
+          behavior: 'smooth',
+        });
+        touchStartY = null;
+      }
+    } else if (diffY < -35) {
+      // User swiping to scroll DOWN
+      if (isAutoScrollingToEntrance) {
+        isAutoScrollingToEntrance = false;
+      }
+      if (smoothProgress <= 0.22) {
+        isReverseMode = false;
+        passedOpenStage = false;
+      }
+    }
+  }
+
+  function handleKeyDownScroll(e) {
+    if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+      const winBody = document.activeElement?.closest('.retro-window-body');
+      if (winBody && winBody.scrollTop > 0) return;
+
+      const rect = container.getBoundingClientRect();
+      const entranceY = container.offsetTop;
+      const currentY = window.scrollY;
+
+      if (
+        !isAutoScrollingToEntrance &&
+        currentY > entranceY + 60 &&
+        (passedOpenStage || smoothProgress >= 0.20 || (rect.top < -50 && rect.bottom > -window.innerHeight * 0.8))
+      ) {
+        isReverseMode = true;
+        isAutoScrollingToEntrance = true;
+        window.scrollTo({
+          top: entranceY,
+          behavior: 'smooth',
+        });
+      }
+    } else if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
+      if (isAutoScrollingToEntrance) {
+        isAutoScrollingToEntrance = false;
+      }
+      if (smoothProgress <= 0.22) {
+        isReverseMode = false;
+        passedOpenStage = false;
+      }
+    }
+  }
+
+  window.addEventListener('wheel', handleWheel, { passive: true });
+  window.addEventListener('touchstart', handleTouchStart, { passive: true });
+  window.addEventListener('touchmove', handleTouchMove, { passive: true });
+  window.addEventListener('keydown', handleKeyDownScroll);
+
   // Start smooth animation loop
   animFrameId = requestAnimationFrame(updateScrollMotion);
 
@@ -838,7 +1065,11 @@ export function initProjects3DWorld() {
     if (animFrameId) cancelAnimationFrame(animFrameId);
     clearInterval(clockInterval);
     window.removeEventListener('keydown', handleKeyDown);
+    window.removeEventListener('keydown', handleKeyDownScroll);
     window.removeEventListener('resize', handleResize);
+    window.removeEventListener('wheel', handleWheel);
+    window.removeEventListener('touchstart', handleTouchStart);
+    window.removeEventListener('touchmove', handleTouchMove);
   };
 
   return container.__destroyRetroPC;
