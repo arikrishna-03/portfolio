@@ -1453,6 +1453,9 @@ function setMode(m){
   if(m==='ai'){
     setTimeout(initAI, 80);
     setTimeout(initProjects3DWorld, 100);
+    if (typeof updateCodingStats === 'function' && Date.now() - lastCodingFetchAt > 60000) {
+      updateCodingStats();
+    }
     cancelAnimationFrame(dsRaf);
     dsctx = null;
   } else {
@@ -1645,10 +1648,16 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Update Coding Consistency stats dynamically from Codolio
+  // Update Coding Consistency stats dynamically (live APIs + local fallback)
   updateCodingStats();
-  // Refresh stats every 5 minutes (300000ms) to track regularly without manual reload
-  setInterval(updateCodingStats, 300000);
+  // Refresh stats regularly every 2 minutes (120000ms) while open
+  setInterval(updateCodingStats, 120000);
+  // Refresh when returning to the browser tab if older than 60s
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && Date.now() - lastCodingFetchAt > 60000) {
+      updateCodingStats();
+    }
+  });
 
   // Load certifications dynamically from JSON database
   loadCertifications();
@@ -1670,25 +1679,29 @@ window.toggleCaseStudy = function(id) {
 }
 
 // Authoritative fallback baseline (matching verified live metrics)
+const CODING_STATS_STORAGE_KEY = 'portfolio_coding_stats_v2';
+
 const defaultCodingStats = {
   codolioRank: '15,751',
-  codolioProblems: 1088,
-  codolioActive: 208,
-  leetcodeRating: 1440,
-  leetcodeSolved: 154,
-  leetcodeActive: 120,
-  codechefRating: 1167,
-  codechefSolved: 898,
-  codechefActive: 157,
-  githubContrib: 187,
-  githubCurrent: 1,
+  codolioProblems: 1217,
+  codolioActive: 279,
+  leetcodeRating: 1472,
+  leetcodeSolved: 46,
+  leetcodeActive: 37,
+  codechefRating: 1363,
+  codechefSolved: 1003,
+  codechefActive: 270,
+  githubContrib: 241,
+  githubCurrent: 0,
   githubLongest: 21,
-  aiStreak: 15,
-  aiSolved: 1088,
-  aiCommits: 187,
+  aiStreak: 0,
+  aiSolved: 1217,
+  aiCommits: 241,
 };
 
 let activeCodingState = { ...defaultCodingStats };
+let isUpdatingCodingStats = false;
+let lastCodingFetchAt = 0;
 
 function applyCodingStatsToDOM(stats) {
   const codolioRankEl = document.getElementById('codolio-rank');
@@ -1708,220 +1721,244 @@ function applyCodingStatsToDOM(stats) {
   const aiCommitsEl = document.getElementById('ai-commits');
 
   if (codolioRankEl && stats.codolioRank) codolioRankEl.textContent = `Global Rank: ${stats.codolioRank}`;
-  if (codolioProblemsEl && stats.codolioProblems) codolioProblemsEl.textContent = `Problems: ${stats.codolioProblems}`;
-  if (codolioActiveEl && stats.codolioActive) codolioActiveEl.textContent = `Active Days: ${stats.codolioActive}`;
+  if (codolioProblemsEl && stats.codolioProblems !== undefined) codolioProblemsEl.textContent = `Problems: ${stats.codolioProblems}`;
+  if (codolioActiveEl && stats.codolioActive !== undefined) codolioActiveEl.textContent = `Active Days: ${stats.codolioActive}`;
 
-  if (leetRatingEl && stats.leetcodeRating) leetRatingEl.textContent = `Contest Rating: ${stats.leetcodeRating}`;
-  if (leetSolvedEl && stats.leetcodeSolved) leetSolvedEl.textContent = `Solved: ${stats.leetcodeSolved}`;
-  if (leetActiveEl && stats.leetcodeActive) leetActiveEl.textContent = `Active Days: ${stats.leetcodeActive}`;
+  if (leetRatingEl && stats.leetcodeRating !== undefined) leetRatingEl.textContent = `Contest Rating: ${stats.leetcodeRating}`;
+  if (leetSolvedEl && stats.leetcodeSolved !== undefined) leetSolvedEl.textContent = `Solved: ${stats.leetcodeSolved}`;
+  if (leetActiveEl && stats.leetcodeActive !== undefined) leetActiveEl.textContent = `Active Days: ${stats.leetcodeActive}`;
 
-  if (codechefRatingEl && stats.codechefRating) codechefRatingEl.textContent = `Rating: ${stats.codechefRating}`;
-  if (codechefSolvedEl && stats.codechefSolved) codechefSolvedEl.textContent = `Solved: ${stats.codechefSolved}`;
-  if (codechefActiveEl && stats.codechefActive) codechefActiveEl.textContent = `Active Days: ${stats.codechefActive}`;
+  if (codechefRatingEl && stats.codechefRating !== undefined) codechefRatingEl.textContent = `Rating: ${stats.codechefRating}`;
+  if (codechefSolvedEl && stats.codechefSolved !== undefined) codechefSolvedEl.textContent = `Solved: ${stats.codechefSolved}`;
+  if (codechefActiveEl && stats.codechefActive !== undefined) codechefActiveEl.textContent = `Active Days: ${stats.codechefActive}`;
 
-  if (githubContribEl && stats.githubContrib) githubContribEl.textContent = `Contributions: ${stats.githubContrib}`;
+  if (githubContribEl && stats.githubContrib !== undefined) githubContribEl.textContent = `Contributions: ${stats.githubContrib}`;
   if (githubCurrentEl && stats.githubCurrent !== undefined) githubCurrentEl.textContent = `Current Streak: ${stats.githubCurrent} Days`;
   if (githubLongestEl && stats.githubLongest !== undefined) githubLongestEl.textContent = `Longest Streak: ${stats.githubLongest} Days`;
 
-  if (aiStreakEl && stats.aiStreak) aiStreakEl.textContent = `${stats.aiStreak} Days`;
-  if (aiSolvedEl && stats.aiSolved) aiSolvedEl.textContent = `${stats.aiSolved}+`;
-  if (aiCommitsEl && stats.aiCommits) aiCommitsEl.textContent = `${stats.aiCommits}+`;
+  if (aiStreakEl && stats.aiStreak !== undefined) aiStreakEl.textContent = `${stats.aiStreak} Days`;
+  if (aiSolvedEl && stats.aiSolved !== undefined) aiSolvedEl.textContent = `${stats.aiSolved}+`;
+  if (aiCommitsEl && stats.aiCommits !== undefined) aiCommitsEl.textContent = `${stats.aiCommits}+`;
 }
 
 function persistCodingStats() {
   try {
-    localStorage.setItem('portfolio_coding_stats', JSON.stringify(activeCodingState));
+    localStorage.setItem(CODING_STATS_STORAGE_KEY, JSON.stringify(activeCodingState));
   } catch (e) {
     // Gracefully handle private browsing mode
   }
 }
 
-async function updateCodingStats() {
-  // 1. First check localStorage for previously cached live stats
+async function fetchJsonWithTimeout(url, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const cached = localStorage.getItem('portfolio_coding_stats');
-    if (cached) {
-      const parsed = JSON.parse(cached);
-      activeCodingState = { ...activeCodingState, ...parsed };
+    const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parsePositiveCalendarDays(rawCal) {
+  const dayIndices = [];
+  if (!rawCal) return dayIndices;
+  try {
+    const parsed = typeof rawCal === 'string' ? JSON.parse(rawCal) : rawCal;
+    for (const [ts, count] of Object.entries(parsed)) {
+      if (Number(count) > 0) {
+        const dayIdx = Math.floor(Number(ts) / 86400);
+        if (!Number.isNaN(dayIdx)) dayIndices.push(dayIdx);
+      }
     }
   } catch (e) {}
+  return Array.from(new Set(dayIndices)).sort((a, b) => a - b);
+}
 
-  // Immediately paint DOM with best known stats
-  applyCodingStatsToDOM(activeCodingState);
-
-  // 2. Fetch baseline local Codolio JSON (try ./codolio.json, then ./public/codolio.json)
-  try {
-    const candidatePaths = ['./codolio.json', './public/codolio.json', '/codolio.json'];
-    let localData = null;
-    for (const p of candidatePaths) {
-      try {
-        const res = await fetch(p);
-        if (res.ok) {
-          localData = await res.json();
-          break;
-        }
-      } catch (err) {}
+function computeStreaksFromDayIndices(sortedUniqueDays) {
+  if (!sortedUniqueDays.length) return { currentStreak: 0, longestStreak: 0 };
+  let longestStreak = 1;
+  let temp = 1;
+  for (let i = 1; i < sortedUniqueDays.length; i++) {
+    if (sortedUniqueDays[i] === sortedUniqueDays[i - 1] + 1) {
+      temp++;
+    } else if (sortedUniqueDays[i] > sortedUniqueDays[i - 1] + 1) {
+      longestStreak = Math.max(longestStreak, temp);
+      temp = 1;
     }
+  }
+  longestStreak = Math.max(longestStreak, temp);
 
-    if (localData && localData.data && localData.data.platformProfiles?.platformProfiles) {
-      const profiles = localData.data.platformProfiles.platformProfiles;
+  const today = Math.floor(Date.now() / 86400000);
+  const lastActive = sortedUniqueDays[sortedUniqueDays.length - 1];
+  let currentStreak = 0;
+  if (lastActive === today || lastActive === today - 1) {
+    currentStreak = 1;
+    for (let i = sortedUniqueDays.length - 2; i >= 0; i--) {
+      if (sortedUniqueDays[i] === sortedUniqueDays[i + 1] - 1) {
+        currentStreak++;
+      } else {
+        break;
+      }
+    }
+  }
+  return { currentStreak, longestStreak };
+}
 
-      // Extract unique active days across all platforms
-      const allActiveTimestamps = new Set();
-      let totalSolvedAcrossPlatforms = 0;
+async function fetchCodolioProfileData() {
+  try {
+    const liveData = await fetchJsonWithTimeout('https://api.codolio.com/profile?platform=codolio&userKey=im_ari.ak03', 8000);
+    if (liveData?.data?.platformProfiles?.platformProfiles) return liveData;
+  } catch (e) {}
 
+  for (const path of ['./codolio.json', './public/codolio.json', '/codolio.json']) {
+    try {
+      const localData = await fetchJsonWithTimeout(path, 4000);
+      if (localData?.data?.platformProfiles?.platformProfiles) return localData;
+    } catch (e) {}
+  }
+  return null;
+}
+
+async function updateCodingStats() {
+  if (isUpdatingCodingStats) return;
+  isUpdatingCodingStats = true;
+  lastCodingFetchAt = Date.now();
+
+  try {
+    // 1. Paint cached v2 stats immediately while live APIs resolve
+    try {
+      const cached = localStorage.getItem(CODING_STATS_STORAGE_KEY);
+      if (cached) {
+        activeCodingState = { ...activeCodingState, ...JSON.parse(cached) };
+      }
+    } catch (e) {}
+    applyCodingStatsToDOM(activeCodingState);
+
+    // 2. Fetch all live sources in parallel without blocking each other
+    const [codolioRes, leetStatsRes, leetContestRes, codechefRes, githubRes] = await Promise.allSettled([
+      fetchCodolioProfileData(),
+      fetchJsonWithTimeout('https://leetcode-api-faisal.vercel.app/arikrishna-03', 8000),
+      fetchJsonWithTimeout('https://alfa-leetcode-api.onrender.com/arikrishna-03/contest', 8000),
+      fetchJsonWithTimeout('https://codechefapi.vercel.app/handle/kit28adc018', 8000),
+      fetchJsonWithTimeout('https://github-contributions-api.jogruber.de/v4/arikrishna-03?y=last', 9000),
+    ]);
+
+    const platformSolved = {};
+    const allActiveDaySet = new Set();
+
+    // 2a. Process Codolio (all connected platforms + calendars)
+    if (codolioRes.status === 'fulfilled' && codolioRes.value) {
+      const profiles = codolioRes.value.data.platformProfiles.platformProfiles;
       profiles.forEach(p => {
-        const count = p.totalQuestionStats?.totalQuestionCounts || 0;
-        totalSolvedAcrossPlatforms += count;
+        const solvedCount = Number(p.totalQuestionStats?.totalQuestionCounts || 0);
+        if (p.platform) {
+          platformSolved[p.platform] = solvedCount;
+        }
 
-        const cal = p.dailyActivityStatsResponse?.submissionCalendar;
-        if (cal) {
-          const parsedCal = typeof cal === 'string' ? JSON.parse(cal) : cal;
-          Object.keys(parsedCal).forEach(ts => {
-            allActiveTimestamps.add(Math.floor(parseInt(ts) / 86400));
-          });
+        const calDays = parsePositiveCalendarDays(p.dailyActivityStatsResponse?.submissionCalendar);
+        calDays.forEach(d => allActiveDaySet.add(d));
+
+        if (p.platform === 'leetcode') {
+          if (p.userStats?.currentRating) activeCodingState.leetcodeRating = Math.round(Number(p.userStats.currentRating));
+          if (solvedCount >= 0) activeCodingState.leetcodeSolved = solvedCount;
+          const totalActive = p.dailyActivityStatsResponse?.totalActiveDays;
+          if (totalActive || calDays.length > 0) {
+            activeCodingState.leetcodeActive = Number(totalActive || calDays.length);
+          }
+        }
+
+        if (p.platform === 'codechef') {
+          if (p.userStats?.currentRating) activeCodingState.codechefRating = Math.round(Number(p.userStats.currentRating));
+          if (solvedCount >= 0) activeCodingState.codechefSolved = solvedCount;
+          if (calDays.length > 0) activeCodingState.codechefActive = calDays.length;
         }
       });
-
-      if (totalSolvedAcrossPlatforms > 0) {
-        activeCodingState.codolioProblems = Math.max(activeCodingState.codolioProblems, totalSolvedAcrossPlatforms);
-        activeCodingState.aiSolved = activeCodingState.codolioProblems;
-      }
-      if (allActiveTimestamps.size > 0) {
-        activeCodingState.codolioActive = Math.max(activeCodingState.codolioActive, allActiveTimestamps.size);
-      }
-
-      // Check specific platforms
-      const leet = profiles.find(p => p.platform === 'leetcode');
-      if (leet) {
-        if (leet.userStats?.currentRating) activeCodingState.leetcodeRating = leet.userStats.currentRating;
-        if (leet.totalQuestionStats?.totalQuestionCounts) {
-          activeCodingState.leetcodeSolved = Math.max(activeCodingState.leetcodeSolved, leet.totalQuestionStats.totalQuestionCounts);
-        }
-      }
-
-      const cc = profiles.find(p => p.platform === 'codechef');
-      if (cc) {
-        if (cc.userStats?.currentRating) activeCodingState.codechefRating = cc.userStats.currentRating;
-        if (cc.totalQuestionStats?.totalQuestionCounts) {
-          activeCodingState.codechefSolved = Math.max(activeCodingState.codechefSolved, cc.totalQuestionStats.totalQuestionCounts);
-        }
-      }
-
-      applyCodingStatsToDOM(activeCodingState);
-      persistCodingStats();
     }
-  } catch (err) {
-    console.warn('Local Codolio JSON baseline note:', err);
-  }
 
-  // 3. Fetch live LeetCode stats (solved & active calendar)
-  fetch('https://leetcode-api-faisal.vercel.app/kit28adc018')
-    .then(res => res.ok ? res.json() : Promise.reject(res.status))
-    .then(data => {
-      if (data && data.totalSolved) {
+    // 2b. Overlay fresher live LeetCode profile stats
+    if (leetStatsRes.status === 'fulfilled' && leetStatsRes.value) {
+      const data = leetStatsRes.value;
+      if (typeof data.totalSolved === 'number') {
         activeCodingState.leetcodeSolved = data.totalSolved;
+        platformSolved.leetcode = data.totalSolved;
       }
-      if (data && data.submissionCalendar) {
-        const cal = typeof data.submissionCalendar === 'string' ? JSON.parse(data.submissionCalendar) : data.submissionCalendar;
-        const activeCount = Object.keys(cal).length;
-        if (activeCount > 0) activeCodingState.leetcodeActive = activeCount;
+      const leetDays = parsePositiveCalendarDays(data.submissionCalendar);
+      if (leetDays.length > 0) {
+        activeCodingState.leetcodeActive = leetDays.length;
+        leetDays.forEach(d => allActiveDaySet.add(d));
       }
-      // Recompute Codolio total problems dynamically
-      activeCodingState.codolioProblems = (activeCodingState.leetcodeSolved || 154) + (activeCodingState.codechefSolved || 898) + 36;
-      activeCodingState.aiSolved = activeCodingState.codolioProblems;
-      applyCodingStatsToDOM(activeCodingState);
-      persistCodingStats();
-    })
-    .catch(err => {
-      // Keep authoritative baseline gracefully
-    });
+    }
 
-  // 4. Fetch live LeetCode contest rating
-  fetch('https://alfa-leetcode-api.onrender.com/kit28adc018/contest')
-    .then(res => res.ok ? res.json() : Promise.reject(res.status))
-    .then(data => {
-      if (data && data.contestRating) {
-        activeCodingState.leetcodeRating = Math.round(data.contestRating);
-        applyCodingStatsToDOM(activeCodingState);
-        persistCodingStats();
+    // 2c. Overlay fresher live LeetCode contest rating
+    if (leetContestRes.status === 'fulfilled' && leetContestRes.value) {
+      const data = leetContestRes.value;
+      if (data.contestRating) {
+        activeCodingState.leetcodeRating = Math.round(Number(data.contestRating));
       }
-    })
-    .catch(err => {
-      // 429 rate limit or cold start: gracefully retain authoritative rating 1440
-    });
+    }
 
-  // 5. Fetch live CodeChef stats
-  fetch('https://codechefapi.vercel.app/kit28adc018')
-    .then(res => res.ok ? res.json() : Promise.reject(res.status))
-    .then(data => {
-      if (data) {
-        if (data.currentRating) activeCodingState.codechefRating = data.currentRating;
-        if (data.numberOfProblemsSolved) activeCodingState.codechefSolved = data.numberOfProblemsSolved;
-        activeCodingState.codolioProblems = (activeCodingState.leetcodeSolved || 154) + (activeCodingState.codechefSolved || 898) + 36;
-        activeCodingState.aiSolved = activeCodingState.codolioProblems;
-        applyCodingStatsToDOM(activeCodingState);
-        persistCodingStats();
+    // 2d. Overlay fresher live CodeChef stats
+    if (codechefRes.status === 'fulfilled' && codechefRes.value) {
+      const data = codechefRes.value;
+      if (data.currentRating) activeCodingState.codechefRating = Math.round(Number(data.currentRating));
+      if (typeof data.numberOfProblemsSolved === 'number') {
+        activeCodingState.codechefSolved = data.numberOfProblemsSolved;
+        platformSolved.codechef = data.numberOfProblemsSolved;
       }
-    })
-    .catch(err => {
-      // Keep authoritative baseline gracefully
-    });
+    }
 
-  // 6. Fetch live GitHub stats
-  fetch('https://github-contributions-api.jogruber.de/v4/arikrishna-03')
-    .then(res => res.ok ? res.json() : Promise.reject(res.status))
-    .then(json => {
-      if (json && json.contributions) {
-        const totalContrib = Object.values(json.total || {}).reduce((a, b) => a + b, 0);
-        if (totalContrib > 0) {
-          activeCodingState.githubContrib = totalContrib;
-          activeCodingState.aiCommits = totalContrib;
+    // 2e. Recompute combined Codolio totals & multi-platform coding streak
+    const totalFromPlatforms = Object.values(platformSolved).reduce((sum, n) => sum + n, 0);
+    if (totalFromPlatforms > 0) {
+      activeCodingState.codolioProblems = totalFromPlatforms;
+      activeCodingState.aiSolved = totalFromPlatforms;
+    }
+    if (allActiveDaySet.size > 0) {
+      activeCodingState.codolioActive = allActiveDaySet.size;
+      const { currentStreak } = computeStreaksFromDayIndices(Array.from(allActiveDaySet).sort((a, b) => a - b));
+      activeCodingState.aiStreak = currentStreak;
+    }
+
+    // 2f. Process GitHub live contributions & streaks
+    if (githubRes.status === 'fulfilled' && githubRes.value?.contributions) {
+      const json = githubRes.value;
+      const totalContrib = Object.values(json.total || {}).reduce((a, b) => a + Number(b || 0), 0);
+      if (totalContrib > 0) {
+        activeCodingState.githubContrib = totalContrib;
+        activeCodingState.aiCommits = totalContrib;
+      }
+
+      const ghDays = json.contributions
+        .filter(c => Number(c.count) > 0)
+        .map(c => Math.floor(new Date(`${c.date}T00:00:00Z`).getTime() / 86400000));
+      const uniqueGhDays = Array.from(new Set(ghDays)).sort((a, b) => a - b);
+      const { currentStreak, longestStreak } = computeStreaksFromDayIndices(uniqueGhDays);
+
+      activeCodingState.githubCurrent = currentStreak;
+      if (longestStreak > 0) activeCodingState.githubLongest = longestStreak;
+    } else {
+      // Fallback: check public GitHub events if contribution calendar endpoint is temporarily unreachable
+      try {
+        const events = await fetchJsonWithTimeout('https://api.github.com/users/arikrishna-03/events/public?per_page=100', 6000);
+        if (Array.isArray(events) && events.length > 0) {
+          const eventDays = events
+            .filter(ev => ev.created_at)
+            .map(ev => Math.floor(new Date(ev.created_at).getTime() / 86400000));
+          const uniqueEventDays = Array.from(new Set(eventDays)).sort((a, b) => a - b);
+          const { currentStreak, longestStreak } = computeStreaksFromDayIndices(uniqueEventDays);
+          activeCodingState.githubCurrent = currentStreak;
+          activeCodingState.githubLongest = Math.max(activeCodingState.githubLongest, longestStreak);
         }
+      } catch (e) {}
+    }
 
-        const sorted = json.contributions.sort((a, b) => a.date.localeCompare(b.date));
-        const activeDays = sorted.filter(c => c.count > 0);
-        const dayIndices = activeDays.map(c => Math.floor(new Date(c.date).getTime() / 1000 / 86400)).sort((a, b) => a - b);
-
-        let longestStreak = 0;
-        let currentStreak = 0;
-
-        if (dayIndices.length > 0) {
-          let temp = 1;
-          for (let i = 1; i < dayIndices.length; i++) {
-            if (dayIndices[i] === dayIndices[i - 1] + 1) {
-              temp++;
-            } else if (dayIndices[i] > dayIndices[i - 1] + 1) {
-              longestStreak = Math.max(longestStreak, temp);
-              temp = 1;
-            }
-          }
-          longestStreak = Math.max(longestStreak, temp);
-
-          const today = Math.floor(Date.now() / 1000 / 86400);
-          const lastActive = dayIndices[dayIndices.length - 1];
-          if (lastActive === today || lastActive === today - 1) {
-            currentStreak = 1;
-            for (let i = dayIndices.length - 2; i >= 0; i--) {
-              if (dayIndices[i] === dayIndices[i + 1] - 1) {
-                currentStreak++;
-              } else {
-                break;
-              }
-            }
-          }
-        }
-
-        activeCodingState.githubCurrent = currentStreak;
-        activeCodingState.githubLongest = Math.max(activeCodingState.githubLongest, longestStreak);
-
-        applyCodingStatsToDOM(activeCodingState);
-        persistCodingStats();
-      }
-    })
-    .catch(err => {
-      // Keep authoritative baseline gracefully
-    });
+    applyCodingStatsToDOM(activeCodingState);
+    persistCodingStats();
+  } finally {
+    isUpdatingCodingStats = false;
+  }
 }
 
 async function loadCertifications() {
@@ -2425,5 +2462,30 @@ async function loadCertifications() {
     });
   });
 
+})();
+
+/* ═══════════════ AI TECH STACK CATEGORY TABS ═══════════════ */
+(function initAiTechTabs() {
+  const tabs = document.querySelectorAll('.ai-tech-tab');
+  const panels = document.querySelectorAll('.ai-tech-logos[data-tech-panel]');
+  if (!tabs.length || !panels.length) return;
+
+  tabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.techTab;
+
+      tabs.forEach((btn) => {
+        const isActive = btn === tab;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      });
+
+      panels.forEach((panel) => {
+        const isMatch = panel.dataset.techPanel === target;
+        panel.classList.toggle('active', isMatch);
+        panel.hidden = !isMatch;
+      });
+    });
+  });
 })();
 
